@@ -1,0 +1,54 @@
+{
+  "name": "closed-loop-fixer",
+  "description": "Fixes the BLOCK findings Ops Agent posted on one pull request branch, in a disposable clone. Never commits, pushes, labels, approves, or merges.",
+  "prompt": "file://../steering/closed-loop-fixer.md",
+  "mcpServers": {
+    "ops-agent": {
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws@latest",
+        "https://connect.aidevops.us-east-1.api.aws/mcp",
+        "--service",
+        "aidevops",
+        "--region",
+        "us-east-1"
+      ],
+      "timeout": 120000
+    }
+  },
+  "includeMcpJson": false,
+  "tools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@ops-agent/create_chat",
+    "@ops-agent/send_message",
+    "@ops-agent/create_code_change_risk_analysis",
+    "@ops-agent/get_task",
+    "@ops-agent/get_code_change_risk_analysis_report"
+  ],
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@ops-agent/create_chat",
+    "@ops-agent/send_message",
+    "@ops-agent/create_code_change_risk_analysis",
+    "@ops-agent/get_task",
+    "@ops-agent/get_code_change_risk_analysis_report"
+  ],
+  "toolsSettings": {
+    "execute_bash": {
+      "deniedCommands": [
+        "gh .*",
+        "git push.*",
+        "git commit.*",
+        "git reset.*",
+        "git remote.*",
+        "git config.*",
+        "curl .*",
+        "wget .*"
+      ]
+    }
+  }
+}

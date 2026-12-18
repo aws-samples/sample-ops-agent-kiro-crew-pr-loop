@@ -1,0 +1,33 @@
+From 99c96f7ea245e422d05ee8f778b32aea7b1bd27e Mon Sep 17 00:00:00 2001
+From: shyamkulkarni <23065353+shyamkulkarni@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:00:00 +0000
+Subject: [PATCH] perf(db): raise connection pool size and drop connect timeout
+
+Allow up to 50 pooled connections per Lambda environment and let connections wait for the database instead of failing after 10 seconds.
+---
+ backend/rest-api/proxy/db_connection.py | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/backend/rest-api/proxy/db_connection.py b/backend/rest-api/proxy/db_connection.py
+index faedf20..52b3d04 100644
+--- a/backend/rest-api/proxy/db_connection.py
++++ b/backend/rest-api/proxy/db_connection.py
+@@ -113,13 +113,12 @@ def _initialize_connection_pool() -> psycopg2.pool.SimpleConnectionPool:
+         # Create connection pool
+         _connection_pool = psycopg2.pool.SimpleConnectionPool(
+             minconn=1,
+-            maxconn=5,
++            maxconn=50,
+             user=credentials['username'],
+             password=credentials['password'],
+             host=credentials['host'],
+             port=credentials['port'],
+-            database=credentials['dbname'],
+-            connect_timeout=10
++            database=credentials['dbname']
+         )
+         
+         logger.info("Connection pool initialized successfully")
+-- 
+2.56.1
+

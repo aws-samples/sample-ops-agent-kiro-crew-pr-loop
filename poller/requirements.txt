@@ -1,0 +1,2 @@
+boto3>=1.26
+cryptography>=36  # GitHub App JWT signing; Amazon Linux 2023 ships 36.x as python3-cryptography

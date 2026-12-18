@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Demo Agent Space for closed-loop agentic pull requests, monitoring only the account it is created in.
+
+Parameters:
+  AgentSpaceName:
+    Type: String
+  MonitorRoleArn:
+    Type: String
+    Description: Role the Ops Agent service assumes to read resources in the monitored account.
+  OperatorRoleArn:
+    Type: String
+    Description: Role for the Ops Agent operator web app.
+  MonitoredAccount:
+    Type: String
+    AllowedPattern: '^[0-9]{12}$'
+    Description: The only AWS account this Agent Space monitors (the account the stack runs in).
+  AutoDeleteDate:
+    Type: String
+    AllowedPattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+Rules:
+  MonitorOnlyThisAccount:
+    Assertions:
+      - Assert: !Equals [!Ref MonitoredAccount, !Ref 'AWS::AccountId']
+        AssertDescription: MonitoredAccount must be the account the stack is created in.
+
+Resources:
+  AgentSpace:
+    Type: AWS::DevOpsAgent::AgentSpace
+    Properties:
+      Name: !Ref AgentSpaceName
+      Description: Demo space that reviews pull requests on a private sample repository.
+      OperatorApp:
+        Iam:
+          OperatorAppRoleArn: !Ref OperatorRoleArn
+      Tags:
+        - Key: project
+          Value: closed-loop-agentic-prs
+        - Key: auto-delete
+          Value: !Ref AutoDeleteDate
+
+  AwsAssociation:
+    Type: AWS::DevOpsAgent::Association
+    Properties:
+      AgentSpaceId: !GetAtt AgentSpace.AgentSpaceId
+      ServiceId: aws
+      Configuration:
+        Aws:
+          AccountId: !Ref MonitoredAccount
+          AccountType: monitor
+          AssumableRoleArn: !Ref MonitorRoleArn
+
+Outputs:
+  AgentSpaceId:
+    Value: !GetAtt AgentSpace.AgentSpaceId
+  AgentSpaceArn:
+    Value: !GetAtt AgentSpace.Arn

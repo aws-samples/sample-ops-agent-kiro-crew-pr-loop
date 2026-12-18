@@ -1,0 +1,160 @@
+#!/bin/bash
+# Crew host bootstrap (Amazon Linux 2023). Contains no secrets: the poller
+# reads the GitHub token and the Kiro API key from Secrets Manager at run
+# time with the instance role. Artifacts hash: ${artifacts_hash}
+set -uo pipefail
+mkdir -p /var/log/closed-loop
+exec >>/var/log/closed-loop/bootstrap.log 2>&1
+echo "$(date -u +%FT%TZ) bootstrap start"
+
+step() { echo "$(date -u +%FT%TZ) step: $*"; }
+REGION="${region}"
+APP_USER=closedloop
+APP_HOME=/var/lib/closed-loop
+
+step "packages"
+dnf install -y -q python3 python3-pip git make unzip jq amazon-cloudwatch-agent
+dnf install -y -q python3-boto3 || python3 -m pip install --quiet boto3
+dnf install -y -q python3-cryptography || python3 -m pip install --quiet cryptography
+python3 -m pip install --quiet uv || echo "uv install failed; make test in the fixer needs uv"
+
+step "service user and directories"
+id "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "$APP_HOME" --shell /sbin/nologin "$APP_USER"
+mkdir -p /opt/closed-loop /etc/closed-loop
+touch /var/log/closed-loop/poller.log /var/log/closed-loop/fixer.log
+chown -R "$APP_USER:$APP_USER" /var/log/closed-loop "$APP_HOME"
+
+step "artifacts"
+aws s3 cp --region "$REGION" "s3://${bucket}/${poller_key}" /tmp/poller.zip
+aws s3 cp --region "$REGION" "s3://${bucket}/${crew_key}" /tmp/crew.zip
+rm -rf /opt/closed-loop/poller /opt/closed-loop/crew
+unzip -q -o /tmp/poller.zip -d /opt/closed-loop/poller
+unzip -q -o /tmp/crew.zip -d /opt/closed-loop/crew
+chmod 755 /opt/closed-loop/crew/*.sh
+rm -f /tmp/poller.zip /tmp/crew.zip
+
+step "poller configuration (non-secret)"
+cat >/etc/closed-loop/poller.env <<'EOF'
+GITHUB_REPO=${github_repo}
+OPS_AGENT_BOT_LOGIN=${ops_agent_bot_login}
+CREW_LOGIN=${crew_login}
+CREW_GIT_NAME=${crew_git_name}
+CREW_GIT_EMAIL=${crew_git_email}
+GITHUB_APP_SECRET_ID=${github_app_secret_id}
+GITHUB_TOKEN_SECRET_ID=${github_token_secret_id}
+KIRO_API_KEY_SECRET_ID=${kiro_api_key_secret_id}
+OPS_AGENT_SPACE_ID=${agent_space_id}
+AWS_REGION=${region}
+FIXER_CMD=/opt/closed-loop/crew/fix-pr.sh
+LOG_FILE=/var/log/closed-loop/poller.log
+FIXER_LOG_FILE=/var/log/closed-loop/fixer.log
+PYTHONDONTWRITEBYTECODE=1
+PATH=/var/lib/closed-loop/.local/bin:/usr/local/bin:/usr/bin:/bin
+EOF
+chmod 644 /etc/closed-loop/poller.env
+
+step "systemd units"
+cat >/etc/systemd/system/closed-loop-poller.service <<'EOF'
+[Unit]
+Description=Closed-loop pull request poller (one run)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=closedloop
+Group=closedloop
+EnvironmentFile=/etc/closed-loop/poller.env
+WorkingDirectory=/opt/closed-loop/poller
+ExecStart=/usr/bin/python3 -m closed_loop_poller --once
+TimeoutStartSec=50min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/closed-loop /var/lib/closed-loop
+EOF
+cat >/etc/systemd/system/closed-loop-poller.timer <<'EOF'
+[Unit]
+Description=Run the closed-loop pull request poller every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=closed-loop-poller.service
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now closed-loop-poller.timer
+
+step "CloudWatch agent"
+cat >/opt/aws/amazon-cloudwatch-agent/etc/closed-loop.json <<'EOF'
+{
+  "agent": { "run_as_user": "root" },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          { "file_path": "/var/log/closed-loop/poller.log", "log_group_name": "${poller_log_group}", "log_stream_name": "{instance_id}" },
+          { "file_path": "/var/log/closed-loop/bootstrap.log", "log_group_name": "${poller_log_group}", "log_stream_name": "{instance_id}-bootstrap" },
+          { "file_path": "/var/log/closed-loop/fixer.log", "log_group_name": "${fixer_log_group}", "log_stream_name": "{instance_id}" }
+        ]
+      }
+    }
+  }
+}
+EOF
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/closed-loop.json
+
+# Everything below is best effort: the poller runs without it and logs
+# "credential not configured" until the secrets have values.
+step "kiro-cli (best effort)"
+if sudo -u "$APP_USER" -H bash -c 'curl -fsSL https://cli.kiro.dev/install | bash' </dev/null; then
+  echo "kiro-cli installed: $(sudo -u "$APP_USER" -H "$APP_HOME/.local/bin/kiro-cli" --version 2>&1 | head -1)"
+  sudo -u "$APP_USER" -H env PATH="$APP_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    timeout 300 /opt/closed-loop/crew/power-setup.sh "${agent_space_id}" "" "$REGION" </dev/null \
+    || echo "power-setup.sh failed (kiro-cli may need KIRO_API_KEY first)"
+else
+  echo "kiro-cli install failed"
+fi
+
+step "Kiro Crew Gateway on loopback (best effort)"
+# kirocrew service install needs an interactive sudo, so this unit runs the
+# Gateway as the service user instead. It keeps the default loopback bind
+# (127.0.0.1:5476) and --no-tunnel stops it from ever publishing a tunnel.
+# Reach the dashboard through Session Manager port forwarding.
+if sudo -u "$APP_USER" -H bash -c 'curl -fsSL https://download.crew.kiro.dev/cli.sh | sh' </dev/null \
+  && [ -x "$APP_HOME/.local/bin/kirocrew" ]; then
+  cat >/etc/systemd/system/kirocrew-gateway.service <<'EOF'
+[Unit]
+Description=Kiro Crew Gateway (loopback only, no tunnel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=closedloop
+Group=closedloop
+WorkingDirectory=/var/lib/closed-loop
+Environment=PATH=/var/lib/closed-loop/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DO_NOT_TRACK=1
+ExecStart=/var/lib/closed-loop/.local/bin/kirocrew gateway --no-tunnel --no-open
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now kirocrew-gateway.service || echo "kirocrew gateway service failed to start"
+else
+  echo "Kiro Crew install failed"
+fi
+
+step "disable sshd (access is through Session Manager only)"
+systemctl disable --now sshd.service sshd.socket 2>/dev/null || true
+
+echo "$(date -u +%FT%TZ) bootstrap done"

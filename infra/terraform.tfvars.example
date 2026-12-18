@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars and adjust.
+auto_delete_date = "2026-12-22"
+# region           = "us-east-1"
+# aws_profile      = "second-account"
+# agent_space_name = "closed-loop-agentic-prs"
+# github_repo         = "OWNER/closed-loop-crm-demo"
+# ops_agent_bot_login = ""   # login that posts Ops Agent review comments
+# crew_login          = ""   # login of the Crew GitHub credential
+# vpc_cidr            = "10.42.0.0/16"
+# instance_type       = "t3.medium"

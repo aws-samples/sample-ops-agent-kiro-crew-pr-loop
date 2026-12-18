@@ -1,0 +1,43 @@
+From fa6a7bdf4f108627d5139c77868a4e317e278fda Mon Sep 17 00:00:00 2001
+From: shyamkulkarni <23065353+shyamkulkarni@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:00:00 +0000
+Subject: [PATCH] chore(iam): simplify proxy Lambda policy
+
+Collapse the three scoped statements into one statement so new handlers do not need IAM changes.
+---
+ infra/lambda-iam.tf | 18 +++---------------
+ 1 file changed, 3 insertions(+), 15 deletions(-)
+
+diff --git a/infra/lambda-iam.tf b/infra/lambda-iam.tf
+index eb4933f..f82c0c2 100644
+--- a/infra/lambda-iam.tf
++++ b/infra/lambda-iam.tf
+@@ -44,22 +44,10 @@ resource "aws_iam_role_policy" "proxy_lambda" {
+     Version = "2012-10-17"
+     Statement = [
+       {
+-        Sid      = "ReadDatabaseSecret"
++        Sid      = "ProxyAccess"
+         Effect   = "Allow"
+-        Action   = "secretsmanager:GetSecretValue"
+-        Resource = var.database_secret_arn
+-      },
+-      {
+-        Sid      = "ReadImages"
+-        Effect   = "Allow"
+-        Action   = "s3:GetObject"
+-        Resource = "${var.images_bucket_arn}/*"
+-      },
+-      {
+-        Sid      = "WriteOwnLogs"
+-        Effect   = "Allow"
+-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+-        Resource = "${local.log_group_arn}:*"
++        Action   = "*"
++        Resource = "*"
+       }
+     ]
+   })
+-- 
+2.56.1
+

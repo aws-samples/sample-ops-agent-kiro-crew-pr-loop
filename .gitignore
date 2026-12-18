@@ -1,0 +1,23 @@
+# Terraform
+.terraform/
+*.tfstate*
+*.tfplan
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Logs and OS files
+*.log
+.DS_Store
+# Archives built by archive_file
+infra/.build/
+# Local Terraform values (account-specific)
+infra/terraform.tfvars
+# Per-deployment Terraform values (account-specific); the example is committed
+infra/env/*.tfvars
+!infra/env/example.tfvars
+# Local run data: browser profile for screenshots, capture queue
+.local/
+~$*
