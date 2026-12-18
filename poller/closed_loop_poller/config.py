@@ -56,6 +56,12 @@ class Config:
     log_file: str = ""
     aws_region: str = "us-east-1"
     github_api_url: str = "https://api.github.com"
+    # Agent isolation on the Crew host: the agent and `make test` run as
+    # fixer_agent_user with credentials from agent_role_arn only.
+    fixer_agent_user: str = ""
+    agent_role_arn: str = ""
+    agent_home_template: str = ""
+    require_no_imds: bool = False
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
@@ -99,6 +105,10 @@ class Config:
             log_file=env.get("LOG_FILE", "").strip(),
             aws_region=env.get("AWS_REGION", "us-east-1").strip() or "us-east-1",
             github_api_url=api_url,
+            fixer_agent_user=env.get("FIXER_AGENT_USER", "").strip(),
+            agent_role_arn=env.get("AGENT_ROLE_ARN", "").strip(),
+            agent_home_template=env.get("AGENT_HOME_TEMPLATE", "").strip(),
+            require_no_imds=env.get("REQUIRE_NO_IMDS", "0").strip().lower() in _TRUE,
         )
 
 

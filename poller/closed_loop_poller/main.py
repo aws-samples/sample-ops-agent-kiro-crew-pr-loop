@@ -24,6 +24,27 @@ Fixer = Callable[[Config, Dict[str, Any], logic.Action, Dict[str, str]], int]
 
 ESCALATION_MARKER = "<!-- closed-loop:needs-human -->"
 FIXER_ARGV0 = "fix-pr.sh"
+EXIT_AGENT_CREDENTIALS = 7
+
+
+def agent_credentials(cfg: Config, pr_number: int, round_number: int, sts=None) -> Dict[str, str]:
+    """Return short-lived AWS credentials for the agent user.
+
+    The poller assumes AGENT_ROLE_ARN, which can only call the demo Agent Space.
+    The agent user cannot reach instance metadata, so these are the only AWS
+    credentials it holds; they cannot read the GitHub App key.
+    """
+    if sts is None:
+        import boto3  # imported lazily so unit tests and local runs do not need AWS
+        sts = boto3.client("sts", region_name=cfg.aws_region)
+    duration = max(900, min(3600, cfg.fixer_timeout_seconds + 300))
+    response = sts.assume_role(RoleArn=cfg.agent_role_arn, DurationSeconds=duration,
+                               RoleSessionName="crew-agent-pr%d-round%d" % (pr_number, round_number))
+    creds = response["Credentials"]
+    register_secret(creds["SecretAccessKey"])
+    register_secret(creds["SessionToken"])
+    return {"AWS_ACCESS_KEY_ID": creds["AccessKeyId"], "AWS_SECRET_ACCESS_KEY": creds["SecretAccessKey"],
+            "AWS_SESSION_TOKEN": creds["SessionToken"]}
 
 
 def run_fixer(cfg: Config, pr: Dict[str, Any], action: logic.Action, secrets: Dict[str, str]) -> int:
@@ -31,7 +52,9 @@ def run_fixer(cfg: Config, pr: Dict[str, Any], action: logic.Action, secrets: Di
 
     The findings go to a temporary JSON file. The GitHub token and Kiro API
     key reach the script only through its environment. With App auth the
-    token is a separate installation token limited to contents: write.
+    token is a separate installation token limited to contents: write, and
+    fix-pr.sh keeps it from the agent. With AGENT_ROLE_ARN set, the agent gets
+    short-lived Agent Space-only credentials instead of the instance role.
     """
     payload = {
         "round": action.round,
@@ -56,6 +79,20 @@ def run_fixer(cfg: Config, pr: Dict[str, Any], action: logic.Action, secrets: Di
         env["KIRO_API_KEY"] = secrets["kiro_api_key"]
     if os.environ.get("KIRO_HOME"):
         env["KIRO_HOME"] = os.environ["KIRO_HOME"]
+    if cfg.fixer_agent_user:
+        env["FIXER_AGENT_USER"] = cfg.fixer_agent_user
+    if cfg.agent_home_template:
+        env["AGENT_HOME_TEMPLATE"] = cfg.agent_home_template
+    if cfg.require_no_imds:
+        env["REQUIRE_NO_IMDS"] = "1"
+    if cfg.agent_role_arn:
+        try:
+            env.update(agent_credentials(cfg, pr["number"], action.round))
+        except Exception as exc:  # botocore errors without importing botocore
+            if cfg.fixer_log_file:
+                with open(cfg.fixer_log_file, "a", encoding="utf-8") as log:
+                    log.write(redact("could not assume the agent role: %s\n" % exc))
+            return EXIT_AGENT_CREDENTIALS
     with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="findings-", delete=False) as handle:
         json.dump(payload, handle, indent=2)
         path = handle.name

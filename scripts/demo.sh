@@ -41,7 +41,7 @@ Real run (no --calibrate, no --dry-run):
 Environment:
   AWS_PROFILE        AWS CLI profile for the demo account (default: default)
   AWS_REGION         Region (default: us-east-1)
-  TF_WORKSPACE       Terraform workspace whose outputs are used, for example acct-466
+  TF_WORKSPACE       Terraform workspace whose outputs are used, for example demo
                      (Terraform reads it; unset means the default workspace)
   WAIT_MINUTES       minutes to wait for the review status (default: 30)
   OPS_AGENT_BOT_LOGIN, CREW_LOGIN
@@ -109,7 +109,7 @@ check_account() {
   expected="$(tf_out account_id 2>/dev/null || true)"
   if [[ -z "${expected}" || "${actual}" != "${expected}" ]]; then
     echo "AWS_PROFILE ${AWS_PROFILE} is account ${actual}, but terraform output account_id in workspace ${TF_WORKSPACE:-default} is '${expected}'." >&2
-    echo "Set AWS_PROFILE and TF_WORKSPACE for the same deployment (for example AWS_PROFILE=default TF_WORKSPACE=acct-466)." >&2
+    echo "Set AWS_PROFILE and TF_WORKSPACE for the same deployment (for example AWS_PROFILE=default TF_WORKSPACE=demo)." >&2
     exit 64
   fi
   echo "AWS account matches Terraform workspace ${TF_WORKSPACE:-default}"
@@ -165,7 +165,7 @@ fi
 say "Checking that the Crew secrets have values"
 for output in "${REQUIRED_SECRETS[@]}"; do
   if ! secret_has_value "$(tf_out "${output}")"; then
-    echo "The secret in terraform output ${output} has no value yet (MANUAL_STEPS.md)." >&2
+    echo "The secret in terraform output ${output} has no value yet (README.md, Deploy step 4)." >&2
     echo "Store it with aws secretsmanager put-secret-value, or run with --dry-run." >&2
     exit 3
   fi
@@ -175,7 +175,7 @@ say "Private repository, labels, branch protection"
 "${ROOT}/github/bootstrap-private-repo.sh" "${REPO%%/*}" "${REPO#*/}"
 "${ROOT}/github/labels.sh" "${REPO}"
 if ! "${ROOT}/github/branch-protection.sh" "${REPO}"; then
-  echo "warning: branch protection was not applied (see MANUAL_STEPS.md); the merge gate is procedural until it is" >&2
+  echo "warning: branch protection was not applied (it needs a paid GitHub plan for a private repository); the merge gate is procedural until it is" >&2
 fi
 
 say "Minting a Crew GitHub App installation token scoped to ${REPO}"

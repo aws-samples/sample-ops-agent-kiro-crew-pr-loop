@@ -6,7 +6,7 @@ If you discover a potential security issue in this project, we ask that you noti
 
 ## Security model of this sample
 
-This sample is a demonstration, not a production system. Its design choices are documented in [README.md](README.md#security) and [DECISIONS.md](DECISIONS.md). In short:
+This sample is a demonstration, not a production system. Its design choices are documented in [README.md](README.md#security) and [crew/README.md](crew/README.md). In short:
 
 - The Kiro Crew EC2 instance has no inbound security group rules, requires IMDSv2, uses AWS Systems Manager Session Manager for access, and uses an encrypted EBS volume.
 - Credentials (the Crew GitHub credential and the Kiro API key) are stored only in AWS Secrets Manager. They are never written to code, user data, logs, or Terraform state.

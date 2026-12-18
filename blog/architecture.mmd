@@ -1,0 +1,28 @@
+flowchart TB
+    operator["Operator and human approver"] -- "1 demo.sh: the Crew GitHub App opens a PR labeled crew" --> repo["Private GitHub repository"]
+    subgraph acct["One AWS account, US East (N. Virginia)"]
+        opsagent["AWS Ops Agent: Agent Space and Code Change Risk Analysis"]
+        subgraph vpc["VPC"]
+            igw["Internet gateway"]
+            nat["NAT gateway (public subnet)"]
+            subgraph private["Private subnet, no inbound rules"]
+                poller["Poller (service user): systemd timer every 5 minutes"]
+                fixer["Fixer agent and make test (crewagent user, no instance metadata, Agent Space-only credentials)"]
+            end
+        end
+        secrets["Secrets Manager: GitHub App key, Kiro API key"]
+        logs["CloudWatch Logs: poller and fixer"]
+    end
+    repo -- "2 review, 6 re-review (AWS DevOps Agent GitHub App webhooks)" --> opsagent
+    opsagent -- "3 BLOCK: comments, failing status; 7 status passes" --> repo
+    poller -- "on BLOCK, rounds 1 to 3, bot comments only" --> fixer
+    fixer -- "patch" --> poller
+    poller -- "all outbound HTTPS" --> nat
+    fixer -- "all outbound HTTPS" --> nat
+    nat --> igw
+    igw -- "4 poll with App installation tokens; 5 push fix commit as the App" --> repo
+    igw -- "inner-loop review of the working diff (SigV4)" --> opsagent
+    igw -. "read secrets" .-> secrets
+    igw -. "logs" .-> logs
+    poller -. "after round 3 or a fixer failure: label needs-human" .-> operator
+    operator -- "8 approve, 9 merge" --> repo

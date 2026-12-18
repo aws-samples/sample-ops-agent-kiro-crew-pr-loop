@@ -40,6 +40,10 @@ State lives on the pull request (round labels and marker comments), so runs are 
 | `FIXER_CMD` | `/opt/closed-loop/crew/fix-pr.sh` | Fixer script (absolute path). |
 | `FIXER_TIMEOUT_SECONDS` | `2400` | Fixer run limit; also the age after which a marker on an unchanged head counts as a killed run. Keep it below the unit's `TimeoutStartSec` (50 minutes). |
 | `LOG_FILE`, `FIXER_LOG_FILE` | empty | JSON-lines log files that the CloudWatch agent ships. |
+| `FIXER_AGENT_USER` | empty | Run the agent and `make test` as this user through sudo (the EC2 host sets `crewagent`). See `crew/README.md`. |
+| `AGENT_ROLE_ARN` | empty | IAM role the poller assumes for each fixer run; the agent gets only these session credentials. If the role can't be assumed, the fixer doesn't start and the pull request goes to `needs-human` (exit code 7). |
+| `AGENT_HOME_TEMPLATE` | empty | Root-owned home directory copied into a fresh `HOME` for each agent run. |
+| `REQUIRE_NO_IMDS` | `0` | `1` makes the agent step refuse to run if the agent user can reach instance metadata. |
 
 If a secret exists but has no value yet, the poller logs `credential not configured` and exits 0. Log lines are JSON, and every line is redacted: GitHub token formats, AWS access key IDs, `Bearer` values, PEM private key blocks, JWTs, and the exact secret values loaded in that run are replaced with `[REDACTED]`.
 

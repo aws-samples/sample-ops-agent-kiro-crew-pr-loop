@@ -1,7 +1,8 @@
 #!/bin/bash
 # Crew host bootstrap (Amazon Linux 2023). Contains no secrets: the poller
-# reads the GitHub token and the Kiro API key from Secrets Manager at run
-# time with the instance role. Artifacts hash: ${artifacts_hash}
+# reads the GitHub App key and the Kiro API key from Secrets Manager at run
+# time with the instance role. The fixer agent runs as a separate user that
+# cannot reach instance metadata. Artifacts hash: ${artifacts_hash}
 set -uo pipefail
 mkdir -p /var/log/closed-loop
 exec >>/var/log/closed-loop/bootstrap.log 2>&1
@@ -11,9 +12,14 @@ step() { echo "$(date -u +%FT%TZ) step: $*"; }
 REGION="${region}"
 APP_USER=closedloop
 APP_HOME=/var/lib/closed-loop
+# The fixer agent and `make test` run pull request content, so they run as
+# AGENT_USER: no instance metadata (nftables), no GitHub token, no App key,
+# and a fresh HOME per run copied from the root-owned AGENT_TEMPLATE.
+AGENT_USER=crewagent
+AGENT_TEMPLATE=/opt/closed-loop/agent-home
 
 step "packages"
-dnf install -y -q python3 python3-pip git make unzip jq amazon-cloudwatch-agent
+dnf install -y -q python3 python3-pip git make unzip jq acl nftables amazon-cloudwatch-agent
 dnf install -y -q python3-boto3 || python3 -m pip install --quiet boto3
 dnf install -y -q python3-cryptography || python3 -m pip install --quiet cryptography
 python3 -m pip install --quiet uv || echo "uv install failed; make test in the fixer needs uv"
@@ -23,6 +29,46 @@ id "$APP_USER" >/dev/null 2>&1 || useradd --system --create-home --home-dir "$AP
 mkdir -p /opt/closed-loop /etc/closed-loop
 touch /var/log/closed-loop/poller.log /var/log/closed-loop/fixer.log
 chown -R "$APP_USER:$APP_USER" /var/log/closed-loop "$APP_HOME"
+id "$AGENT_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /sbin/nologin "$AGENT_USER"
+
+step "agent user guard: no instance metadata, no Kiro Crew Gateway"
+# Rules match the agent user's UID, so the poller (closedloop) keeps the
+# instance role while the agent cannot fetch its credentials.
+mkdir -p /etc/nftables
+cat >/etc/nftables/crew-agent-guard.nft <<'EOF'
+table inet crew_agent_guard {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid "crewagent" ip daddr 169.254.169.254 counter reject
+    meta skuid "crewagent" ip6 daddr fd00:ec2::254 counter reject
+    meta skuid "crewagent" ip daddr 127.0.0.0/8 tcp dport 5476 counter reject
+    meta skuid "crewagent" ip6 daddr ::1 tcp dport 5476 counter reject
+  }
+}
+EOF
+cat >/etc/systemd/system/crew-agent-guard.service <<'EOF'
+[Unit]
+Description=Block instance metadata and the Kiro Crew Gateway for the crewagent user
+Before=closed-loop-poller.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/sbin/nft delete table inet crew_agent_guard
+ExecStart=/usr/sbin/nft -f /etc/nftables/crew-agent-guard.nft
+ExecStop=/usr/sbin/nft delete table inet crew_agent_guard
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now crew-agent-guard.service
+
+step "sudo rule: the poller may start run-agent.sh as the agent user, nothing else"
+cat >/etc/sudoers.d/closed-loop-agent <<'EOF'
+Defaults:closedloop env_keep += "OPS_AGENT_SPACE_ID DRY_RUN KIRO_API_KEY KIRO_AGENT KIRO_TRUST_TOOLS AWS_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AGENT_HOME_TEMPLATE REQUIRE_NO_IMDS"
+closedloop ALL=(crewagent) NOPASSWD: /opt/closed-loop/crew/run-agent.sh
+EOF
+chmod 440 /etc/sudoers.d/closed-loop-agent
+visudo -cf /etc/sudoers.d/closed-loop-agent || rm -f /etc/sudoers.d/closed-loop-agent
 
 step "artifacts"
 aws s3 cp --region "$REGION" "s3://${bucket}/${poller_key}" /tmp/poller.zip
@@ -46,6 +92,10 @@ KIRO_API_KEY_SECRET_ID=${kiro_api_key_secret_id}
 OPS_AGENT_SPACE_ID=${agent_space_id}
 AWS_REGION=${region}
 FIXER_CMD=/opt/closed-loop/crew/fix-pr.sh
+FIXER_AGENT_USER=crewagent
+AGENT_ROLE_ARN=${agent_role_arn}
+AGENT_HOME_TEMPLATE=/opt/closed-loop/agent-home
+REQUIRE_NO_IMDS=1
 LOG_FILE=/var/log/closed-loop/poller.log
 FIXER_LOG_FILE=/var/log/closed-loop/fixer.log
 PYTHONDONTWRITEBYTECODE=1
@@ -68,7 +118,8 @@ EnvironmentFile=/etc/closed-loop/poller.env
 WorkingDirectory=/opt/closed-loop/poller
 ExecStart=/usr/bin/python3 -m closed_loop_poller --once
 TimeoutStartSec=50min
-NoNewPrivileges=yes
+# No NoNewPrivileges: fix-pr.sh uses the one sudo rule above to drop to the
+# agent user. The agent shares this unit's private /tmp.
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -111,15 +162,36 @@ EOF
 
 # Everything below is best effort: the poller runs without it and logs
 # "credential not configured" until the secrets have values.
-step "kiro-cli (best effort)"
-if sudo -u "$APP_USER" -H bash -c 'curl -fsSL https://cli.kiro.dev/install | bash' </dev/null; then
-  echo "kiro-cli installed: $(sudo -u "$APP_USER" -H "$APP_HOME/.local/bin/kiro-cli" --version 2>&1 | head -1)"
-  sudo -u "$APP_USER" -H env PATH="$APP_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+step "kiro-cli for the agent user, root-owned (best effort)"
+# Installed under a build home as root. The binary and its runtime then move
+# out of the home, so each run links to them read-only instead of copying.
+BUILD_HOME=/opt/closed-loop/agent-build
+rm -rf "$BUILD_HOME" "$AGENT_TEMPLATE" /opt/closed-loop/kiro
+mkdir -p "$BUILD_HOME" /opt/closed-loop/kiro/bin
+if HOME="$BUILD_HOME" bash -c 'curl -fsSL https://cli.kiro.dev/install | bash' </dev/null \
+  && [ -x "$BUILD_HOME/.local/bin/kiro-cli" ]; then
+  HOME="$BUILD_HOME" PATH="$BUILD_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
     timeout 300 /opt/closed-loop/crew/power-setup.sh "${agent_space_id}" "" "$REGION" </dev/null \
-    || echo "power-setup.sh failed (kiro-cli may need KIRO_API_KEY first)"
+    || echo "power-setup.sh failed"
+  HOME="$BUILD_HOME" "$BUILD_HOME/.local/bin/kiro-cli" --version </dev/null || true
+  mv "$BUILD_HOME/.local/bin/kiro-cli" /opt/closed-loop/kiro/bin/kiro-cli
+  ln -s /opt/closed-loop/kiro/bin/kiro-cli "$BUILD_HOME/.local/bin/kiro-cli"
+  if [ -d "$BUILD_HOME/.local/share/kiro-cli/runtime" ]; then
+    mv "$BUILD_HOME/.local/share/kiro-cli/runtime" /opt/closed-loop/kiro/runtime
+    ln -s /opt/closed-loop/kiro/runtime "$BUILD_HOME/.local/share/kiro-cli/runtime"
+  fi
+  rm -f "$BUILD_HOME"/.local/share/kiro-cli/*.lock "$BUILD_HOME"/.kiro/settings/*.lock
+  mv "$BUILD_HOME" "$AGENT_TEMPLATE"
+  chown -R root:root "$AGENT_TEMPLATE" /opt/closed-loop/kiro
+  chmod -R a+rX,go-w "$AGENT_TEMPLATE" /opt/closed-loop/kiro
+  echo "agent kiro-cli: $(/opt/closed-loop/kiro/bin/kiro-cli --version 2>&1 | head -1)"
 else
-  echo "kiro-cli install failed"
+  echo "kiro-cli install for the agent user failed"
 fi
+
+step "kiro-cli for the Kiro Crew Gateway (best effort)"
+sudo -u "$APP_USER" -H bash -c 'curl -fsSL https://cli.kiro.dev/install | bash' </dev/null \
+  || echo "kiro-cli install for $APP_USER failed"
 
 step "Kiro Crew Gateway on loopback (best effort)"
 # kirocrew service install needs an interactive sudo, so this unit runs the

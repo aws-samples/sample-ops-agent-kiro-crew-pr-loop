@@ -48,6 +48,7 @@ resource "aws_instance" "crew" {
     kiro_api_key_secret_id = aws_secretsmanager_secret.kiro_api_key.arn
     poller_log_group       = aws_cloudwatch_log_group.poller.name
     fixer_log_group        = aws_cloudwatch_log_group.fixer.name
+    agent_role_arn         = aws_iam_role.crew_agent.arn
   })
 
   tags        = { Name = "${local.name}-crew" }
@@ -57,6 +58,7 @@ resource "aws_instance" "crew" {
     aws_route.private_nat,
     aws_route_table_association.private,
     aws_iam_role_policy.crew_instance,
+    aws_iam_role_policy.crew_agent,
     aws_iam_role_policy_attachment.crew_ssm,
   ]
 }

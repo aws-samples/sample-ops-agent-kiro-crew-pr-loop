@@ -127,3 +127,63 @@ def test_fixer_cmd_must_be_an_absolute_path():
     assert Config.from_env({"GITHUB_REPO": "octo/demo"}).fixer_cmd == "/opt/closed-loop/crew/fix-pr.sh"
     with pytest.raises(ConfigError):
         Config.from_env({"GITHUB_REPO": "octo/demo", "FIXER_CMD": "fix-pr.sh"})
+
+
+class FakeSts:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def assume_role(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("AccessDenied")
+        return {"Credentials": {"AccessKeyId": "ASIAEXAMPLEEXAMPLE00", "SecretAccessKey": "s" * 40,
+                                "SessionToken": "t" * 60}}
+
+
+def test_agent_credentials_are_short_lived_and_named(cfg):
+    from closed_loop_poller.main import agent_credentials
+    cfg.agent_role_arn = "arn:aws:iam::111122223333:role/crew-agent"
+    sts = FakeSts()
+    creds = agent_credentials(cfg, 5, 2, sts=sts)
+    assert sts.calls == [{"RoleArn": cfg.agent_role_arn, "DurationSeconds": 2700,
+                          "RoleSessionName": "crew-agent-pr5-round2"}]
+    assert set(creds) == {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"}
+
+
+def test_run_fixer_passes_isolation_settings_and_agent_credentials(cfg, tmp_path, monkeypatch):
+    from closed_loop_poller import main as poller_main
+    dump = tmp_path / "env.json"
+    script = tmp_path / "fixer.sh"
+    script.write_text("#!/bin/sh\npython3 -c 'import json,os,sys; json.dump(dict(os.environ), open(sys.argv[1], \"w\"))' " + str(dump) + "\n")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    cfg.fixer_cmd = str(script)
+    cfg.fixer_agent_user = "crewagent"
+    cfg.agent_home_template = "/opt/closed-loop/agent-home"
+    cfg.require_no_imds = True
+    cfg.agent_role_arn = "arn:aws:iam::111122223333:role/crew-agent"
+    monkeypatch.setattr(poller_main, "agent_credentials", lambda cfg, n, r: {"AWS_ACCESS_KEY_ID": "ASIAX", "AWS_SECRET_ACCESS_KEY": "k", "AWS_SESSION_TOKEN": "t"})
+    pr = {"number": 5, "head": {"sha": SHA1, "ref": "risky/wildcard-iam"}}
+    action = logic.Action(logic.FIX, "test", round=1, findings=[])
+    assert run_fixer(cfg, pr, action, {"github_token": "tok"}) == 0
+    env = json.loads(dump.read_text())
+    assert env["FIXER_AGENT_USER"] == "crewagent" and env["REQUIRE_NO_IMDS"] == "1"
+    assert env["AGENT_HOME_TEMPLATE"] == "/opt/closed-loop/agent-home"
+    assert env["AWS_ACCESS_KEY_ID"] == "ASIAX" and env["AWS_SESSION_TOKEN"] == "t"
+
+
+def test_run_fixer_stops_when_the_agent_role_cannot_be_assumed(cfg, tmp_path, monkeypatch):
+    from closed_loop_poller import main as poller_main
+    marker = tmp_path / "ran"
+    script = tmp_path / "fixer.sh"
+    script.write_text("#!/bin/sh\ntouch " + str(marker) + "\n")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    cfg.fixer_cmd = str(script)
+    cfg.agent_role_arn = "arn:aws:iam::111122223333:role/crew-agent"
+    def boom(cfg, n, r):
+        raise RuntimeError("AccessDenied")
+    monkeypatch.setattr(poller_main, "agent_credentials", boom)
+    pr = {"number": 5, "head": {"sha": SHA1, "ref": "risky/wildcard-iam"}}
+    action = logic.Action(logic.FIX, "test", round=1, findings=[])
+    assert run_fixer(cfg, pr, action, {"github_token": "tok"}) == poller_main.EXIT_AGENT_CREDENTIALS
+    assert not marker.exists()

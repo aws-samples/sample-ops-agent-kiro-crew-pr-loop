@@ -9,7 +9,7 @@ streamed answer to stdout and, optionally, to a file.
 Usage:
   uv run --with boto3 python scripts/request-review.py \
       --repo shyamkulkarni/closed-loop-crm-demo --branch risky/wildcard-iam \
-      --diff-file /path/to/branch.diff --out blog/screenshots/phase-a/chat-review.txt
+      --diff-file /path/to/branch.diff --out chat-review.txt
 
 The Agent Space ID defaults to `terraform -chdir=infra output -raw agent_space_id`.
 AWS credentials come from the named profile; nothing secret is printed.
