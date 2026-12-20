@@ -185,6 +185,9 @@ if [[ ! -s "${PATCH}" ]]; then
 fi
 # Check the patch before it touches this checkout: no workflow or Kiro config
 # changes and no symlinks.
+# setfacl above changed every file's ctime, so refresh the index stat data
+# first; otherwise `git apply --index` reports "does not match index".
+git -C "${CLONE}" update-index -q --refresh || true
 if ! git -C "${CLONE}" apply --check --index "${PATCH}"; then
   log "the agent's patch does not apply; refusing to push"
   exit 6
