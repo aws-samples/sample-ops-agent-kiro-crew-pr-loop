@@ -64,7 +64,10 @@ def _run(tmp_path, remote, agent_body):
         "CREW_GIT_NAME": "crew-app[bot]",
         "CREW_GIT_EMAIL": "1+crew-app[bot]@users.noreply.github.com",
     }
-    result = subprocess.run([FIX_PR, REPO, "9", BRANCH, str(findings)], env=env, capture_output=True, text=True)
+    # Fixed argument list, no shell: argv[0] is a constant and the program is
+    # this repository's crew/fix-pr.sh, passed as executable.
+    result = subprocess.run(["fix-pr.sh", REPO, "9", BRANCH, str(findings)], executable=FIX_PR,  # nosec B603
+                            env=env, capture_output=True, text=True, check=False)
     return result
 
 
