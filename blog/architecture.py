@@ -18,8 +18,10 @@ Run from the repository root:
 
 AWS Ops Agent uses the official AWS DevOps Agent architecture icon
 (blog/figures/icons/aws-ops-agent.png, from the AWS Architecture Icons package of
-July 31, 2026). Kiro Crew is a plain labeled box, so the figure uses no
-third-party logo. All outbound traffic from the Crew host leaves through the NAT
+July 31, 2026). The private repository uses the AWS Git Repository
+resource icon (blog/figures/icons/git-repository.png, rendered from the same
+package's SVG), and Kiro Crew is a plain labeled box, so the figure uses only
+AWS Architecture Icons and no third-party logo. All outbound traffic from the Crew host leaves through the NAT
 gateway and the internet gateway. The Mermaid version is blog/architecture.mmd.
 """
 import os
@@ -34,12 +36,12 @@ from diagrams.aws.management import CloudwatchLogs, SystemsManager
 from diagrams.aws.network import InternetGateway, NATGateway
 from diagrams.aws.security import IAMRole, KMS, SecretsManager
 from diagrams.custom import Custom
-from diagrams.onprem.vcs import Github
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIGURES = os.path.join(HERE, "figures")
 OPS_AGENT_ICON = os.path.join(FIGURES, "icons", "aws-ops-agent.png")
+GIT_REPO_ICON = os.path.join(FIGURES, "icons", "git-repository.png")
 PNG_OUT = os.path.join(FIGURES, "figure-1-architecture.png")
 GIF_OUT = os.path.join(FIGURES, "figure-2-loop.gif")
 WIDTH = 1240      # Figure 1
@@ -126,7 +128,7 @@ def render(path_no_ext: str, active: Optional[str]) -> str:
                  graph_attr=GRAPH, node_attr=NODE, edge_attr=EDGE):
         human = icon(User, "Operator and\nhuman approver")
         with Cluster("GitHub (outside AWS)", graph_attr=CLUSTER):
-            repo = Github("", xlabel="Private\nrepository", height="1.45")
+            repo = Custom("", GIT_REPO_ICON, xlabel="Private\nrepository", height="1.45")
             devops_app = icon(Custom, "AWS DevOps Agent\nGitHub App", OPS_AGENT_ICON)
         with Cluster("AWS Cloud", graph_attr=CLUSTER):
             with Cluster("Region", graph_attr=CLUSTER):
