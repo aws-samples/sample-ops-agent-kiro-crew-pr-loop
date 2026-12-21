@@ -127,7 +127,7 @@ def render(path_no_ext: str, active: Optional[str]) -> str:
         human = icon(User, "Operator and\nhuman approver")
         with Cluster("GitHub (outside AWS)", graph_attr=CLUSTER):
             repo = Github("", xlabel="Private\nrepository", height="1.45")
-            devops_app = icon(Github, "AWS DevOps Agent\nGitHub App")
+            devops_app = icon(Custom, "AWS DevOps Agent\nGitHub App", OPS_AGENT_ICON)
         with Cluster("AWS Cloud", graph_attr=CLUSTER):
             with Cluster("Region", graph_attr=CLUSTER):
                 # One label line keeps the node's center (where ortho edges attach) on the icon.
