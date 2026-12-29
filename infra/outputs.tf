@@ -29,6 +29,11 @@ output "github_app_secret_arn" {
   value       = aws_secretsmanager_secret.github_app.arn
 }
 
+output "region" {
+  description = "AWS Region this workspace deploys to (the Agent Space and the Crew host)."
+  value       = var.region
+}
+
 output "account_id" {
   description = "AWS account this workspace deploys to."
   value       = local.account_id

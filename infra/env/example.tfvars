@@ -4,6 +4,7 @@
 #   TF_WORKSPACE=acct-<name> terraform -chdir=infra plan -var-file=env/<name>.tfvars
 # Set every variable that infra/terraform.tfvars sets, so the auto-loaded file
 # cannot leak values from another deployment.
+# region            = "us-east-1"   # Agent Space and Crew host Region; must offer AWS Ops Agent
 aws_profile         = "default"
 expected_account_id = "111122223333"
 auto_delete_date    = "2026-12-30"

@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars and adjust.
 auto_delete_date = "2026-12-22"
-# region           = "us-east-1"
+# region           = "us-east-1"   # for example "us-west-2"; must offer AWS Ops Agent
 # aws_profile      = "second-account"
 # agent_space_name = "closed-loop-agentic-prs"
 # github_repo         = "OWNER/closed-loop-crm-demo"
