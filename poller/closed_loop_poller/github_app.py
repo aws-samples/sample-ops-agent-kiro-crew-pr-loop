@@ -16,6 +16,7 @@ CLI (prints only the token or the login):
 import argparse
 import base64
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -138,7 +139,8 @@ def main(argv=None) -> int:
     parser.add_argument("command", choices=["token", "login"])
     parser.add_argument("--repo", default="", help="OWNER/REPO the token is scoped to (required for token)")
     parser.add_argument("--secret-id", default="", help="Secrets Manager secret with app_id, installation_id, private_key")
-    parser.add_argument("--region", default="us-east-1")
+    parser.add_argument("--region", default=os.environ.get("AWS_REGION") or "us-east-1",
+                        help="Region of the secret (default: AWS_REGION, else us-east-1)")
     parser.add_argument("--key-file", default="", help="PEM private key file (local use)")
     parser.add_argument("--app-id", default="")
     parser.add_argument("--installation-id", default="")

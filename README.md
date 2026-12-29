@@ -27,7 +27,7 @@ All outbound traffic from the host leaves through the NAT gateway and the intern
 
 ## Prerequisites
 
-- An AWS account and Region where AWS Ops Agent is available, such as US East (N. Virginia), and a role that can create IAM roles, VPC resources, EC2 instances, KMS keys, Secrets Manager secrets, S3 buckets, and CloudFormation stacks, plus `aidevops:InitiateServiceRegistration` for the GitHub connection.
+- An AWS account and Region where AWS Ops Agent is available, such as US East (N. Virginia) or US West (Oregon) (see [Deploy in another Region](#deploy-in-another-region)), and a role that can create IAM roles, VPC resources, EC2 instances, KMS keys, Secrets Manager secrets, S3 buckets, and CloudFormation stacks, plus `aidevops:InitiateServiceRegistration` for the GitHub connection.
 - Terraform 1.6 or later, the AWS CLI, Python 3.9 or later, [uv](https://docs.astral.sh/uv/), and the GitHub CLI (`gh auth login`).
 - A GitHub account whose plan supports branch protection on private repositories (GitHub Pro, Team, or Enterprise).
 - A GitHub App for Crew installed only on the demo repository ("Only select repositories"), with Contents and Pull requests read and write, Commit statuses read, and Metadata read, and its private key. The App opens the demo pull request and pushes the fixes, so your own GitHub login can approve.
@@ -45,7 +45,7 @@ Each deployment uses its own Terraform workspace and var file, so it never touch
    github/branch-protection.sh OWNER/closed-loop-crm-demo
    ```
 
-2. Copy `infra/env/example.tfvars` to `infra/env/demo.tfvars` and set `expected_account_id`, `aws_profile`, `auto_delete_date`, `github_repo`, and the App's `crew_login`, `crew_git_name`, and `crew_git_email`. Then deploy:
+2. Copy `infra/env/example.tfvars` to `infra/env/demo.tfvars` and set `expected_account_id`, `aws_profile`, `auto_delete_date`, `github_repo`, optionally `region` (default `us-east-1`), and the App's `crew_login`, `crew_git_name`, and `crew_git_email`. Then deploy:
 
    ```bash
    terraform -chdir=infra init
@@ -81,7 +81,22 @@ Each deployment uses its own Terraform workspace and var file, so it never touch
 
    Store the Kiro API key the same way into `kiro_api_key_secret_arn`, then delete the key files.
 
-5. Open a calibration pull request and read the Ops Agent bot login (`scripts/demo.sh --calibrate`, below). Set `ops_agent_bot_login` in the var file and apply again. Until it is set, the poller trusts no finding and hands every blocked pull request to a human. In our run the login was `aws-devops-agent-us-east-1[bot]`.
+5. Open a calibration pull request and read the Ops Agent bot login (`scripts/demo.sh --calibrate`, below). Set `ops_agent_bot_login` in the var file and apply again. Until it is set, the poller trusts no finding and hands every blocked pull request to a human. In our run in us-east-1 the login was `aws-devops-agent-us-east-1[bot]`. The login can differ by Region, so read it again after you deploy in another Region.
+
+### Deploy in another Region
+
+The deployment Region is one Terraform variable, `region` (default `us-east-1`). Set it in your var file, for example:
+
+```hcl
+region = "us-west-2"
+```
+
+Terraform creates every resource in that Region: the Agent Space, VPC, KMS key, secrets, log groups, artifact bucket, and the Crew host. Then `crew/power-setup.sh`, run by user data, points the fixer agent's Ops Agent MCP endpoint (`https://connect.aidevops.REGION.api.aws/mcp`) and its SigV4 Region at the same Region. The committed `crew/agents/closed-loop-fixer.json` keeps `us-east-1` as its default, so you never edit it by hand.
+
+- Choose a Region where AWS Ops Agent is available. Terraform checks only that `region` looks like a Region code. An unsupported Region fails when the Agent Space stack is created.
+- Use one workspace and one var file per Region. Do not change `region` in an existing workspace: Terraform would replace every resource, including the Agent Space and its GitHub registration.
+- After the first apply in a new Region, register the repository with the new Agent Space (step 3) and read `ops_agent_bot_login` again (step 5).
+- `scripts/demo.sh` reads the Region from `terraform output region`. For your own `aws` commands, pass `--region` or export `AWS_REGION`, for example `export AWS_REGION="$(TF_WORKSPACE=demo terraform -chdir=infra output -raw region)"`.
 
 ## Run the demo
 

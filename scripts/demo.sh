@@ -40,7 +40,7 @@ Real run (no --calibrate, no --dry-run):
 
 Environment:
   AWS_PROFILE        AWS CLI profile for the demo account (default: default)
-  AWS_REGION         Region (default: us-east-1)
+  AWS_REGION         Region (default: terraform output region, else us-east-1)
   TF_WORKSPACE       Terraform workspace whose outputs are used, for example demo
                      (Terraform reads it; unset means the default workspace)
   WAIT_MINUTES       minutes to wait for the review status (default: 30)
@@ -84,7 +84,7 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export AWS_PROFILE="${AWS_PROFILE:-default}"
-export AWS_REGION="${AWS_REGION:-us-east-1}"
+export AWS_REGION="${AWS_REGION:-$(terraform -chdir="${ROOT}/infra" output -raw region 2>/dev/null || echo us-east-1)}"
 CONTEXT="aws-devops-agent/code-change-risk-analysis"
 WAIT_MINUTES="${WAIT_MINUTES:-30}"
 

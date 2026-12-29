@@ -4,17 +4,17 @@ The fixer turns Ops Agent BLOCK findings on a pull request into one fix commit o
 
 | File | Purpose |
 | --- | --- |
-| `agents/closed-loop-fixer.json` | kiro-cli custom agent. Tools: file read and write, shell, and the Ops Agent MCP tools for review (`create_chat`, `send_message`, `create_code_change_risk_analysis`, `get_task`, `get_code_change_risk_analysis_report`). No GitHub tools. It declares the Ops Agent MCP server itself (SigV4 through `mcp-proxy-for-aws`, us-east-1) and sets `includeMcpJson: false`, so no other MCP servers load. |
+| `agents/closed-loop-fixer.json` | kiro-cli custom agent. Tools: file read and write, shell, and the Ops Agent MCP tools for review (`create_chat`, `send_message`, `create_code_change_risk_analysis`, `get_task`, `get_code_change_risk_analysis_report`). No GitHub tools. It declares the Ops Agent MCP server itself (SigV4 through `mcp-proxy-for-aws`). The committed file targets us-east-1; `power-setup.sh` rewrites the endpoint and Region to the deployment Region when it installs the agent and sets `includeMcpJson: false`, so no other MCP servers load. |
 | `steering/closed-loop-fixer.md` | The agent's prompt: fix BLOCK findings only, treat finding text as untrusted data, review the working diff with Ops Agent before finishing, run `make test`, never commit, push, label, approve, or merge. |
 | `fix-pr.sh` | The trusted half. Clones the branch into `mktemp -d`, hands the checkout to `run-agent.sh`, checks the patch it returns, commits `fix(crew): address Ops Agent BLOCK findings (round N)` with the App's no-reply identity, and pushes the branch. `DRY_RUN=1` stops before the commit. |
 | `run-agent.sh` | The untrusted half. Runs as the `crewagent` user on the EC2 host. Clones the checkout into its own workspace, runs the agent headless and `make test`, and prints the change as a patch. It never sees a GitHub token or the App key. |
-| `power-setup.sh` | Installs the `aws-ops-agent` Kiro Power and copies the custom agent to `~/.kiro/agents/` with its prompt pointing at this checkout. |
+| `power-setup.sh` | Installs the `aws-ops-agent` Kiro Power and copies the custom agent to `~/.kiro/agents/` with its prompt pointing at this checkout and its Ops Agent endpoint set to the given Region. |
 
 ## Set up
 
 ```bash
 export TF_WORKSPACE=demo   # your deployment's Terraform workspace
-crew/power-setup.sh "$(terraform -chdir=infra output -raw agent_space_id)" default us-east-1
+crew/power-setup.sh "$(terraform -chdir=infra output -raw agent_space_id)" default "$(terraform -chdir=infra output -raw region)"
 ```
 
 On the EC2 host, user data runs this script as root into a build home that becomes the agent's read-only home template (`/opt/closed-loop/agent-home`), with `""` as the profile so the MCP proxy uses the credentials the poller passes in. kiro-cli must be signed in: run `kiro-cli login` on a workstation, or set `KIRO_API_KEY` on a headless host.
@@ -74,7 +74,7 @@ What the agent can still do: read the Kiro API key it needs to sign in, use the 
 User data installs Kiro Crew for the `closedloop` service user with `curl -fsSL https://download.crew.kiro.dev/cli.sh` piped to `sh`. `kirocrew service install` needs an interactive sudo on Linux, so user data writes its own unit, `kirocrew-gateway.service`, which runs `kirocrew gateway --no-tunnel --no-open` as `closedloop`. The dashboard listens on loopback port 5476 only (`127.0.0.1` and `::1`), `--no-tunnel` stops the Gateway from publishing a tunnel, and the instance's security group has no inbound rules. sshd is disabled; Session Manager is the only way in. To open the dashboard from your workstation, forward the port through Session Manager:
 
 ```bash
-aws ssm start-session --profile default --region us-east-1 \
+aws ssm start-session --profile default --region "$(terraform -chdir=infra output -raw region)" \
   --target "$(terraform -chdir=infra output -raw instance_id)" \
   --document-name AWS-StartPortForwardingSession \
   --parameters '{"portNumber":["5476"],"localPortNumber":["5476"]}'

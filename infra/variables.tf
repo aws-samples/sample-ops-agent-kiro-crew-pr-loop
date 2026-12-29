@@ -1,7 +1,12 @@
 variable "region" {
-  description = "AWS Region for every resource. Must be a Region where AWS Ops Agent is available."
+  description = "AWS Region for every resource, including the Agent Space. The Crew host's fixer agent calls the Ops Agent endpoint in this same Region. Must be a Region where AWS Ops Agent is available."
   type        = string
   default     = "us-east-1"
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.region))
+    error_message = "region must be an AWS Region code, for example us-east-1 or us-west-2."
+  }
 }
 
 variable "aws_profile" {
