@@ -110,6 +110,24 @@ TF_WORKSPACE=demo scripts/demo.sh --repo OWNER/closed-loop-crm-demo --branch ris
 
 When the status passes, read the findings and the fix commit, then approve and merge as yourself in the GitHub UI. Crew never approves or merges.
 
+### Run the demo again
+
+The commands above work once per branch name. `seed-branch.sh` refuses a branch that already exists, and once the pull request is merged the branch has no changes left. A later `demo.sh` run then fails with `gh: Validation Failed (HTTP 422)`. The same error appears when the branch does not exist at all, for example when the seed step did not push it.
+
+To run the demo again, reset the demo repository, seed the branch again, and run the demo without `--calibrate`:
+
+```bash
+github/reset-demo.sh OWNER/closed-loop-crm-demo --dry-run          # optional: show what would change
+github/reset-demo.sh OWNER/closed-loop-crm-demo --close-open-prs
+github/seed-branch.sh OWNER/closed-loop-crm-demo sample-app/patches/01-wildcard-iam.patch risky/wildcard-iam-1
+TF_WORKSPACE=demo scripts/demo.sh --repo OWNER/closed-loop-crm-demo --branch risky/wildcard-iam-1
+```
+
+- `reset-demo.sh` deletes only finished `risky/*` branches: no pull request from the branch is open, and it is either merged into `main` or its head is the head of a closed pull request. It keeps branches that never had a pull request. It keeps and reports a branch with an open pull request, or with commits that no pull request covered, and exits with code 2. `--close-open-prs` first closes pull requests that a previous run left open, for example after `--calibrate`. Without it, those branches are kept.
+- `seed-branch.sh` must print `Pushed risky/wildcard-iam-1`. It runs as your `gh` login, which must be able to see the private repository. Otherwise the script stops with `visibility ''` and `demo.sh` fails with HTTP 422.
+- `--calibrate` is needed once per Agent Space, to find `ops_agent_bot_login`. Run it again only after you deploy a new Agent Space, for example in another account or Region.
+- To skip the seed step, use a default branch instead: `demo.sh` re-creates `risky/wildcard-iam`, `risky/remove-db-timeout`, and `risky/rename-account-name` from `main` when they are missing, so `--branch risky/wildcard-iam` works right after a reset.
+
 Open a shell on the instance, or forward the loopback Kiro Crew dashboard, through Session Manager:
 
 ```bash

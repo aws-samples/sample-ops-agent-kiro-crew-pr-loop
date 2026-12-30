@@ -10,7 +10,7 @@ github/labels.sh OWNER/closed-loop-crm-demo
 github/branch-protection.sh OWNER/closed-loop-crm-demo
 ```
 
-To push one more risky branch later, for example a fresh copy of a change whose branch was already fixed, use `seed-branch.sh`.
+To push one more risky branch later, for example a fresh copy of a change whose branch was already fixed, use `seed-branch.sh`. To run the demo again under the same branch names, reset the repository first with `reset-demo.sh`.
 
 ## `bootstrap-private-repo.sh OWNER REPO`
 
@@ -30,6 +30,15 @@ Clones `main`, applies one patch with `git am`, and pushes it as `NEW_BRANCH` (`
 
 ```bash
 github/seed-branch.sh OWNER/closed-loop-crm-demo sample-app/patches/01-wildcard-iam.patch risky/wildcard-iam-2
+```
+
+## `reset-demo.sh OWNER/REPO [--close-open-prs] [--dry-run]`
+
+Resets the demo repository after a run, so the demo commands can be run again with the same branch names. It deletes every finished `risky/*` branch: no pull request from it is open, and it is either merged into `main` or its head commit is the head of a closed pull request. It keeps a branch that never had a pull request (ready to use), and it keeps and reports a branch with an open pull request or with commits no pull request covered, so unreviewed work is never deleted. `--close-open-prs` first closes open pull requests from `risky/*` branches with a comment. `--dry-run` changes nothing. It exits with code 2 when it kept a branch that needs attention. It never touches `main`, and it refuses a repository that is not private or is named `anycompany-crm`.
+
+```bash
+github/reset-demo.sh OWNER/closed-loop-crm-demo --dry-run
+github/reset-demo.sh OWNER/closed-loop-crm-demo --close-open-prs
 ```
 
 ## `labels.sh OWNER/REPO`
